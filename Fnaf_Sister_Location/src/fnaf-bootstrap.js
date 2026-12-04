@@ -212,16 +212,25 @@
             'DOWNLOADING · ' + formatBytes(totalLoaded + loaded));
         }
         totalLoaded += loaded;
-        buffers.push(new Blob(chunks, {type: 'application/octet-stream'}));
+        for (const chunk of chunks) buffers.push(chunk);
       } else {
         const buffer = await response.arrayBuffer();
         totalLoaded += buffer.byteLength;
-        buffers.push(buffer);
+        buffers.push(new Uint8Array(buffer));
       }
       setProgress(i, partCount,
         'DOWNLOADING · ' + formatBytes(totalLoaded));
     }
-    const archive = new Blob(buffers, {type: 'application/zip'});
+    // Keep sequential segment downloads but avoid FileReader's limit on the
+    // large concatenated Blob used by this 700 MB archive.
+    const archiveSize = buffers.reduce((sum, part) => sum + part.byteLength, 0);
+    const archive = new Uint8Array(archiveSize);
+    let archiveOffset = 0;
+    for (const part of buffers) {
+      archive.set(part, archiveOffset);
+      archiveOffset += part.byteLength;
+    }
+    buffers.length = 0;
     setProgress(partCount, partCount, 'EXTRACTING RESOURCES...');
     const zip = await JSZip.loadAsync(archive);
     installZipXHR(zip);
